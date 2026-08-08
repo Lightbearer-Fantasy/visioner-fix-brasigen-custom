@@ -1,0 +1,33 @@
+{
+    "id": "visioner-fix-brasigen",
+    "title": "PF2e Visioner Fix – Brasigen Custom",
+    "description": "Pansement pour pf2e-visioner : rétablit l'affichage des tokens que during-move-soundwave.js masque pendant un déplacement sans dessiner l'onde sonore correspondante.",
+    "version": "1.0.0",
+    "url": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom",
+    "manifest": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/releases/latest/download/module.json",
+    "download": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/releases/download/v1.0.0/module.zip",
+    "bugs": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/issues",
+    "compatibility": {
+        "minimum": "14.364",
+        "verified": "14.364"
+    },
+    "authors": [
+        {
+            "name": "Brasigen"
+        }
+    ],
+    "esmodules": [
+        "scripts/main.js"
+    ],
+    "relationships": {
+        "systems": [
+            {
+                "id": "pf2e",
+                "type": "system",
+                "compatibility": {
+                    "minimum": "8.4.0"
+                }
+            }
+        ]
+    }
+}

@@ -1,0 +1,10 @@
+# Liste blanche : seul le module distribuable est suivi par git.
+/*
+
+!/module.json
+!/scripts/
+!/README.md
+!/.gitignore
+
+# Artefact de release, jamais committé
+module.zip
