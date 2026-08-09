@@ -1,21 +1,47 @@
 # PF2e Visioner Fix – Brasigen Custom
 
-Pansement pour [pf2e-visioner](https://github.com/roi007leaf/pf2e-visioner) 8.4.2 sur Foundry VTT 14.364 / PF2e 8.4.0.
+Pour [pf2e-visioner](https://github.com/roi007leaf/pf2e-visioner) 8.4.2 sur Foundry VTT 14.364 / PF2e 8.4.0.
 
-## Le problème
+## Ce que fait la v2.0.0
 
-Sur une scène avec **Token Vision** activé, déplacer un token fait disparaître complètement les autres tokens pendant environ cinq secondes. Ni l'art du token, ni l'onde sonore censée le remplacer. Se produit aussi bien en déplaçant un hazard qu'une créature.
+Garde l'automatisation de **Cover** de pf2e-visioner, et neutralise toute sa **couche vision / détection**, en attendant un correctif amont.
 
-## La cause
+## Pourquoi un module et pas un réglage
 
-`showSoundwaveRenderSurface()` (`during-move-soundwave.js:233`) masque le mesh primaire pour ne laisser voir que l'onde sonore rendue en dessous :
+Il n'existe aucun réglage pour ça. Vérifié au source de 8.4.2 :
+
+- `initializeDetectionWrapper()` est appelé sans condition (`main.js:138`, dans le hook `init`) ;
+- `registerDetectionWrappers()` enregistre ses wrappers sans lire un seul réglage ;
+- `isSceneTokenVisionDisabled()` ne teste que `scene.tokenVision === false`, seule porte de sortie, au prix du brouillard pour les joueurs.
+
+Mesuré en jeu de surcroît : le bug d'affichage se produit avec `autoVisibilityEnabled` déjà à `false`. Couper l'AVS ne coupe pas la couche de détection.
+
+La séparation est en revanche nette dans le code amont. L'automatisation de Cover ne tient qu'à **un seul** wrapper, `game.pf2e.Check.roll` (`cover/auto-cover/AutoCoverHooks.js:339`), et `scripts/cover/` ne référence ni `getVisionerVisibilityBetweenTokens` ni `getVisibilityMap`. Tout le reste peut donc partir.
+
+## Méthode
+
+`libWrapper.unregister(package_id, target, fail)` ne vérifie pas l'appelant : il résout le package par l'id qu'on lui passe. Le seul prérequis est d'agir après le hook `libWrapper.Ready`, ce que garantit `ready`.
+
+Le module retire nommément 23 cibles — détection core, détection Token, Peek, contrôles de porte — et laisse `game.pf2e.Check.roll`. Le détail est journalisé dans la console au démarrage :
+
+```
+visioner-fix-brasigen | couche vision retirée : 23/23 cibles, 0 échec(s). Conservé : game.pf2e.Check.roll (Cover).
+```
+
+Les wrappers étant retirés après que Visioner a pu masquer des tokens au chargement de la scène, un passage de nettoyage relâche l'état laissé derrière — interaction, surfaces de chrome, `_pvCurrentViewHardHidden` — à partir des valeurs d'origine que Visioner avait lui-même capturées. `token.visible` n'est pas forcé : le core le recalcule, et lui seul sait ce qu'un joueur a le droit de voir.
+
+## Filet de sécurité hérité de la v1.1.0
+
+Le garde de mesh de la v1.1.0 est conservé, côté MJ. Il corrige le défaut suivant, qui ne peut plus se déclencher une fois les wrappers retirés, mais qui resurgirait si le retrait échouait.
+
+`showSoundwaveRenderSurface()` (`during-move-soundwave.js:233`) masque le mesh primaire pour laisser voir l'onde sonore :
 
 ```js
 if ('visible' in target.mesh) target.mesh.visible = false;
 if ('renderable' in target.mesh) target.mesh.renderable = false;
 ```
 
-Mais Foundry 14.364 dessine cette onde **en rendant ce même mesh** à travers le filtre de détection, dans `Token#_renderDetectionFilter` :
+Mais Foundry dessine cette onde **en rendant ce même mesh** à travers le filtre de détection, dans `Token#_renderDetectionFilter` :
 
 ```js
 this.mesh.filters = Token.#DETECTION_FILTER_ARRAY;
@@ -23,46 +49,26 @@ this.mesh.worldAlpha = 1;
 this.mesh.render(renderer);
 ```
 
-Le core neutralise explicitement `tint` et `worldAlpha` pour que le rendu passe, mais pas `visible` ni `renderable`. Or `PIXI.Container#render` sort en première ligne sur `!this.visible || !this.renderable`.
+Le core neutralise explicitement `tint` et `worldAlpha` pour que le rendu passe, mais pas `visible` ni `renderable`. Or `PIXI.Container#render` sort en première ligne sur `!this.visible || !this.renderable`. Ni l'art, ni l'onde : le token disparaît environ cinq secondes, jusqu'à ce que `MAX_SETTLE_TICKS = 300` frames le restaure.
 
-Le code amont détruit donc exactement la surface dont l'onde a besoin pour exister. Le mesh ne rend ni l'art ni l'onde, et le token disparaît.
+Le garde installe un accesseur sur le mesh qui absorbe les écritures `false` tant que le core tient le token pour visible. Réparer après coup sur un hook ne suffisait pas : le masquage est réécrit à chaque frame, depuis une boucle `requestAnimationFrame` et depuis `afterCoreRefresh`.
 
-Les seules exemptions amont sont `target.controlled` et `isPartyActorToken(target)`. Ni le type d'acteur, ni les sens de l'observateur ne sont testés, ce qui explique que hazards et créatures soient touchés de la même façon.
+### Test de lecture en jeu
 
-### Ce que la mesure montre
+Pendant un déplacement de token :
 
-Pendant tout l'épisode, `token.visible = 1` et `token.renderable = 1` — le core tient le token pour visible — tandis que `mesh.visible = 0`, `mesh.renderable = 0`, `detectionFilter` présent et `detectionFilterMesh` à visible / renderable / alpha = 1 / 1 / 1. Tout ce que Visioner pilote indique que l'onde devrait s'afficher, et l'écran est vide.
+- **aucune onde sonore visible** → le retrait des wrappers a fonctionné ;
+- **une vaguelette par-dessus les tokens** → le retrait a échoué, c'est le garde de mesh qui tient, comportement de la v1.1.0.
 
-Le masquage survit d'environ cinq secondes à la fin du mouvement : le drapeau `__pf2eVisionerHasActivePendingTokenMovement` retombe presque aussitôt (`PENDING_MOVEMENT_TTL_MS = 2500`), mais la restauration n'arrive qu'au bout de `MAX_SETTLE_TICKS = 300` frames.
+## Ce qui n'est pas traité
 
-### Pourquoi aucun réglage ne suffit
+Les bugs d'affichage côté joueur — tokens qui clignotent ou deviennent non ciblables — ne sont pas diagnostiqués. Retirer la couche vision devrait les faire disparaître avec elle, puisque le hard-hide de `current-view-hard-hide.js` n'a plus de point d'entrée, mais **ce n'est pas démontré**.
 
-- Dans `afterCoreRefresh` (`detection-token-refresh.js:147`), l'appel à `refreshSoundwavesForActiveMovement()` est inconditionnel, et trois wrappers libWrapper y mènent : `_refreshVisibility`, `_refreshState`, `_applyRenderFlags`.
-- `grep` sur `scripts/settings.js` : aucune occurrence de « soundwave ».
-- Le seul interrupteur amont est `scene.tokenVision === false` (`isSceneTokenVisionDisabled`), au prix du brouillard pour les joueurs.
+## Historique
 
-## Le correctif
-
-Le masquage est réécrit à chaque frame, depuis une boucle `requestAnimationFrame` (`ensureDuringMoveSoundwaveRefresh`, ligne 496) et depuis `afterCoreRefresh`. Réparer après coup sur un hook perd la course — c'est ce qui faisait clignoter la v1.0.0.
-
-La v1.1.0 rend donc la propriété non masquable plutôt que de la réparer : un accesseur installé sur le mesh absorbe les écritures `false` tant que le core, lui, tient le token pour visible.
-
-```js
-set(next) {
-  if (next === false && coreWantsMeshShown(token)) return;
-  value = next;
-}
-```
-
-Puisque le mesh reste rendu, `_renderDetectionFilter` peut enfin faire son travail : **l'onde sonore s'affiche par-dessus l'art du token**, au lieu de ne rien afficher du tout. La fonctionnalité amont est rétablie, pas supprimée.
-
-Portée volontairement réduite :
-
-- **MJ uniquement.** Côté joueur, Visioner masque légitimement des tokens par le même mécanisme.
-- `document.hidden` respecté, ce qui préserve `hideFoundryHiddenTokens`.
-- `_pvCurrentViewHardHidden` respecté, ce qui préserve la vue « Current View / Observer ». Visioner repose ce drapeau à chaque refresh, et son propre chemin de hard-hide met `token.visible = false` avant de toucher au mesh, donc le garde s'efface devant lui.
-
-Le reste du module amont n'est pas touché : couverture automatique, tooltips, Seek/Hide, murs cachés, états de visibilité manuels.
+- **2.0.0** — retrait de la couche vision, Cover conservé.
+- **1.1.0** — garde de mesh non masquable. Source conservée dans `versions/v1.1.0-mesh-guard/`.
+- **1.0.0** — réparation sur le hook `refreshToken`. Échec : perdait la course contre les écritures à la frame.
 
 ## Installation
 

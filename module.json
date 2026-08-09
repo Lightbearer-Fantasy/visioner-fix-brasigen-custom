@@ -1,11 +1,11 @@
 {
     "id": "visioner-fix-brasigen",
     "title": "PF2e Visioner Fix – Brasigen Custom",
-    "description": "Pansement pour pf2e-visioner : during-move-soundwave.js masque le mesh primaire du token pour laisser voir l'onde sonore, alors que Foundry dessine cette onde en rendant ce même mesh. Résultat, le token disparaît entièrement pendant environ cinq secondes. Ce module rend le mesh non masquable côté MJ.",
-    "version": "1.1.0",
+    "description": "Garde l'automatisation de Cover de pf2e-visioner et neutralise toute sa couche vision/détection, en retirant ses wrappers libWrapper sauf game.pf2e.Check.roll. Conserve en filet de sécurité le garde de mesh de la v1.1.0.",
+    "version": "2.0.0",
     "url": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom",
     "manifest": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/releases/latest/download/module.json",
-    "download": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/releases/download/v1.1.0/module.zip",
+    "download": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/releases/download/v2.0.0/module.zip",
     "bugs": "https://github.com/Lightbearer-Fantasy/visioner-fix-brasigen-custom/issues",
     "compatibility": {
         "minimum": "14.364",
